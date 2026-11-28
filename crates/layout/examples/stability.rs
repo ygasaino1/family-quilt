@@ -94,15 +94,14 @@ fn main() {
         let mut f2 = fams.clone();
         let mut tb2 = tb.clone();
         let mut people = np;
-        let what;
-        match t % 3 {
+        let what = match t % 3 {
             0 => {
                 // add a child to a random family
                 let fi = lcg(&mut seed) as usize % f2.len();
                 f2[fi].children.push(np as u32);
                 tb2.push(i64::MAX);
                 people += 1;
-                what = "add child";
+                "add child"
             }
             1 => {
                 // add a new spouse for a random person (new single-pair family) with one new child
@@ -111,15 +110,15 @@ fn main() {
                 tb2.push(i64::MAX);
                 tb2.push(i64::MAX);
                 people += 2;
-                what = "add spouse+child";
+                "add spouse+child"
             }
             _ => {
                 // edit one person's birth date (tie-break key)
                 let p = lcg(&mut seed) as usize % np;
                 tb2[p] = (lcg(&mut seed) % 20000) as i64;
-                what = "edit birth date";
+                "edit birth date"
             }
-        }
+        };
         let l2 = layout(people, &tb2, &f2);
         let hint = Hint {
             person_pos: (0..people).map(|i| base.row_pos().get(i).map(|_| base.row_pos()[i]).filter(|_| i < np)).collect(),
