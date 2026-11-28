@@ -264,7 +264,7 @@ async fn mcp_has_exactly_eight_tools_and_no_way_to_approve_edit_or_delete() {
     // Calling a tool that does not exist (e.g. approve) is a tool error, and changes nothing.
     let gid = first_person_id(&s.st);
     for bad in ["approve_proposal", "reject_proposal", "update_person", "delete_person"] {
-        let (_, _, r) = mcp(p, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": bad, "arguments": {"id": gid}}}), &[]);
+        let (_, _, r) = mcp(p, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": bad, "arguments": {"id": gid}}}), &[("MCP-Protocol-Version", "2025-11-25")]);
         assert_eq!(r["result"]["isError"], true, "{bad}");
     }
     assert!(s.st.store.lock().unwrap().get_person(&CTX, &gid).is_ok());
@@ -349,10 +349,10 @@ async fn mcp_has_exactly_eight_tools_and_no_way_to_approve_edit_or_delete() {
     assert_eq!(r["result"]["isError"], true);
     assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("$.people[0].sex"));
     // Guide resource.
-    let (_, _, g) = mcp(p, json!({"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": {"uri": "family-quilt://guide"}}), &[]);
+    let (_, _, g) = mcp(p, json!({"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": {"uri": "family-quilt://guide"}}), &[("MCP-Protocol-Version", "2025-11-25")]);
     assert!(g["result"]["contents"][0]["text"].as_str().unwrap().contains("Search before you propose"));
     // Unknown method.
-    assert_eq!(mcp(p, json!({"jsonrpc": "2.0", "id": 10, "method": "tools/approve"}), &[]).2["error"]["code"], -32601);
+    assert_eq!(mcp(p, json!({"jsonrpc": "2.0", "id": 10, "method": "tools/approve"}), &[("MCP-Protocol-Version", "2025-11-25")]).2["error"]["code"], -32601);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -370,10 +370,14 @@ async fn mcp_endpoint_security_and_protocol_rules() {
     // GET / DELETE: no stream, no sessions to delete.
     assert_eq!(raw(p, &req("GET", "/agent/mcp", &[("Host", &host), ("Authorization", &auth), ("Accept", "text/event-stream")], None)).0, 405);
     assert_eq!(raw(p, &req("DELETE", "/agent/mcp", &[("Host", &host), ("Authorization", &auth)], None)).0, 405);
-    // The newest revision asks for stateless metadata we do not speak: 400 with our supported list, so clients fall back.
-    let (st, _, r) = mcp(p, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &[("MCP-Protocol-Version", "2026-07-28")]);
+    // A revision we do not speak: 400 with the spec's UnsupportedProtocolVersionError (-32022) listing both eras, so
+    // a modern client recognises us and a dual-era one knows what to retry with.
+    let (st, _, r) = mcp(p, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &[("MCP-Protocol-Version", "1900-01-01")]);
     assert_eq!(st, 400);
-    assert!(r["error"]["data"]["supported"].as_array().unwrap().iter().any(|v| v == "2025-11-25"));
+    assert_eq!(r["error"]["code"], -32022);
+    assert_eq!(r["error"]["data"]["requested"], "1900-01-01");
+    let supported: Vec<&str> = r["error"]["data"]["supported"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(supported, ["2026-07-28", "2025-11-25", "2025-06-18"]);
     // Known version header works; parse error and batch are rejected.
     assert_eq!(mcp(p, json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}), &[("MCP-Protocol-Version", "2025-06-18")]).0, 200);
     assert_eq!(raw(p, &req("POST", "/agent/mcp", &[("Host", &host), ("Authorization", &auth)], Some("{nope"))).0, 400);
@@ -389,7 +393,7 @@ async fn stdio_bridge_forwards_and_explains_when_the_app_is_closed() {
     let call = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "search_people", "arguments": {"q": "gus"}}});
     let (closed_path, dir2, call2) = (closed.path().to_path_buf(), dir.clone(), call.clone());
     let (r_closed, r_open, r_list, r_note) = tokio::task::spawn_blocking(move || {
-        let mut agent = String::new();
+        let mut agent = bridge::Bridge::default();
         let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "clientInfo": {"name": "bridge-client"}}});
         // App closed (no endpoint file): initialize and tools/list still work, tools/call explains.
         bridge::handle_message(&closed_path, &mut agent, &init).unwrap();
@@ -410,7 +414,7 @@ async fn stdio_bridge_forwards_and_explains_when_the_app_is_closed() {
     token::write_endpoint(&dir, s.port).unwrap();
     let dir3 = dir.clone();
     let r = tokio::task::spawn_blocking(move || {
-        let mut agent = "bridge-client".to_string();
+        let mut agent = bridge::Bridge { agent: "bridge-client".into(), legacy: Some("2025-11-25"), ..Default::default() };
         bridge::handle_message(&dir3, &mut agent, &call).unwrap()
     })
     .await

@@ -28,7 +28,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::Router;
 use family_store::Store;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -50,8 +50,6 @@ pub struct AppState {
     /// Path of this executable, for the bridge config snippet.
     pub exe: PathBuf,
     pub port: std::sync::atomic::AtomicU16,
-    /// MCP sessions (2025 protocol revisions): session id -> client name.
-    pub sessions: Mutex<HashMap<String, String>>,
     pub activity: Mutex<VecDeque<Activity>>,
     pub quilt: Mutex<quilt::QuiltState>,
     /// The tree file. While `locked` the `store` is an empty placeholder (see `tree`).
@@ -103,7 +101,6 @@ impl AppState {
             data_dir,
             exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("family-app")),
             port: Default::default(),
-            sessions: Default::default(),
             activity: Default::default(),
             quilt: Default::default(),
         })

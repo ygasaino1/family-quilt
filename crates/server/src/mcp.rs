@@ -3,11 +3,12 @@
 //! A thin layer over [`crate::ops`]: the tools below are the **whole** surface (the only write is to propose, or to take back your own pending proposal). There is no
 //! approve, reject, edit or delete tool, and no code path from here to those actions.
 //!
-//! Protocol: JSON-RPC 2.0, one message per POST, JSON responses (no SSE needed, no server push).
-//! Revisions 2025-03-26 .. 2025-11-25 (initialize handshake, optional `Mcp-Session-Id`) are
-//! supported. A client that sends `MCP-Protocol-Version: 2026-07-28` gets the spec's
-//! "unsupported version" 400 listing what we speak, so it can fall back.
+//! Protocol: JSON-RPC 2.0, one message per POST, JSON responses (no SSE needed, no server push). The door is **dual-era**
+//! (see [`crate::protocol`]): requests of the 2026-07-28 revision are served statelessly (revision, method and name in
+//! headers that must match the body; `server/discover`; no handshake, no session), and the `initialize` handshake of
+//! 2025-11-25 and 2025-06-18 still works, with a session id that carries the client name instead of a table.
 
+use crate::protocol::{self, Era, Headers, HttpError, RpcError};
 use crate::{ops, AgentName, ApiError, Shared};
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -18,7 +19,6 @@ use family_review::query::Scope;
 use family_review::FieldError;
 use serde_json::{json, Value};
 
-pub const SUPPORTED_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
 pub const GUIDE_URI: &str = "family-quilt://guide";
 pub const GUIDE_READ_URI: &str = "family-quilt://guide/reading";
 
@@ -371,57 +371,48 @@ pub fn call_tool(st: &Shared, agent: &str, name: &str, args: &Value) -> Value {
     }
 }
 
-pub fn initialize_result(requested: Option<&str>) -> Value {
-    let version = requested.filter(|v| SUPPORTED_VERSIONS.contains(v)).unwrap_or(SUPPORTED_VERSIONS[0]);
-    json!({
-        "protocolVersion": version,
-        "capabilities": {"tools": {"listChanged": false}, "resources": {"listChanged": false, "subscribe": false}},
-        "serverInfo": {"name": "family-quilt", "title": "Family Tree", "version": crate::VERSION},
-        "instructions": "Read and propose changes to the user's family tree. Search before proposing. Nothing is final until the user approves it in the Family Tree app."
-    })
+fn read_resource(era: Era, uri: Option<&str>) -> Result<Value, RpcError> {
+    match uri {
+        Some(GUIDE_URI) => Ok(json!({"contents": [{"uri": GUIDE_URI, "mimeType": "text/markdown", "text": family_review::guide::GUIDE}]})),
+        Some(GUIDE_READ_URI) => Ok(json!({"contents": [{"uri": GUIDE_READ_URI, "mimeType": "text/markdown", "text": family_review::guide::GUIDE_READING}]})),
+        _ => {
+            // 2026-07-28 reports an unknown resource as invalid params; the 2025 revisions used their own code.
+            let code = if era == Era::Modern { protocol::INVALID_PARAMS } else { protocol::LEGACY_RESOURCE_NOT_FOUND };
+            Err(RpcError::new(code, format!("Unknown resource. Available: {GUIDE_URI}, {GUIDE_READ_URI}")))
+        }
+    }
 }
 
-/// Methods answered without touching the tree (shared with the stdio bridge). `None` = not one of these.
-pub fn static_method(method: &str, params: &Value) -> Option<Value> {
-    match method {
-        "initialize" => Some(initialize_result(params["protocolVersion"].as_str())),
-        "ping" => Some(json!({})),
-        "tools/list" => Some(json!({"tools": tool_definitions()})),
-        "resources/list" => Some(json!({"resources": [
+/// Methods answered without touching the tree (shared with the stdio bridge). `None` = not one of these for this era:
+/// the handshake and `ping` belong to the legacy revisions, `server/discover` to the modern one.
+pub fn static_method(era: Era, method: &str, params: &Value) -> Option<Result<Value, RpcError>> {
+    let ok = |v: Value| Some(Ok(v));
+    match (era, method) {
+        (Era::Modern, "server/discover") => ok(protocol::discover_result()),
+        (Era::Legacy, "initialize") => ok(protocol::initialize_result(params["protocolVersion"].as_str())),
+        (Era::Legacy, "ping") => ok(json!({})),
+        (_, "tools/list") => ok(json!({"tools": tool_definitions()})),
+        (_, "resources/list") => ok(json!({"resources": [
             {"uri": GUIDE_READ_URI, "name": "Reading guide (short)", "description": "Only for read-only work: search, list, filter, count. About 30 lines.", "mimeType": "text/markdown"},
             {"uri": GUIDE_URI, "name": "Agent guide (full)", "description": "How to search, link people and propose changes", "mimeType": "text/markdown"}]})),
-        "resources/templates/list" => Some(json!({"resourceTemplates": []})),
-        "prompts/list" => Some(json!({"prompts": []})),
-        "resources/read" => {
-            if params["uri"].as_str() == Some(GUIDE_URI) {
-                Some(json!({"contents": [{"uri": GUIDE_URI, "mimeType": "text/markdown", "text": family_review::guide::GUIDE}]}))
-            } else if params["uri"].as_str() == Some(GUIDE_READ_URI) {
-                Some(json!({"contents": [{"uri": GUIDE_READ_URI, "mimeType": "text/markdown", "text": family_review::guide::GUIDE_READING}]}))
-            } else {
-                None
-            }
-        }
+        (_, "resources/templates/list") => ok(json!({"resourceTemplates": []})),
+        (_, "prompts/list") => ok(json!({"prompts": []})),
+        (_, "resources/read") => Some(read_resource(era, params["uri"].as_str())),
         _ => None,
     }
 }
 
-fn rpc_error(id: &Value, code: i64, msg: &str) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}})
+fn http_error(e: HttpError, id: &Value) -> Response {
+    (StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST), axum::Json(e.error.response(id))).into_response()
 }
 
 async fn handle(State(st): State<Shared>, Extension(agent): Extension<AgentName>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
-    if let Some(v) = headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()) {
-        if !SUPPORTED_VERSIONS.contains(&v) {
-            let e = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32602, "message": format!("Unsupported protocol version {v}"), "data": {"supported": SUPPORTED_VERSIONS}}});
-            return (StatusCode::BAD_REQUEST, axum::Json(e)).into_response();
-        }
-    }
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
-        Err(_) => return (StatusCode::BAD_REQUEST, axum::Json(rpc_error(&Value::Null, -32700, "Parse error"))).into_response(),
+        Err(_) => return (StatusCode::BAD_REQUEST, axum::Json(RpcError::new(-32700, "Parse error").response(&Value::Null))).into_response(),
     };
     if msg.is_array() {
-        return (StatusCode::BAD_REQUEST, axum::Json(rpc_error(&Value::Null, -32600, "Batches are not supported; send one message per request"))).into_response();
+        return (StatusCode::BAD_REQUEST, axum::Json(RpcError::new(-32600, "Batches are not supported; send one message per request").response(&Value::Null))).into_response();
     }
     let Some(method) = msg["method"].as_str() else {
         // A response or garbage from the client: nothing to answer.
@@ -432,25 +423,50 @@ async fn handle(State(st): State<Shared>, Extension(agent): Extension<AgentName>
         return StatusCode::ACCEPTED.into_response(); // notification
     };
 
-    // Who is calling: per-request client info, else the session's, else the header, else a default.
-    let session = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()).map(str::to_string);
-    let from_meta = params["_meta"]["io.modelcontextprotocol/clientInfo"]["name"].as_str().map(str::to_string);
-    let from_session = session.as_ref().and_then(|s| st.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(s).cloned());
+    let hdr = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let h = Headers { version: hdr("mcp-protocol-version"), method: hdr("mcp-method"), name: hdr("mcp-name"), session: hdr("mcp-session-id") };
+    let era = match protocol::classify(method, &h) {
+        Ok(e) => e,
+        Err(e) => return http_error(e, id),
+    };
+
+    // Who is calling. Modern: the client info in `_meta` of this very request. Legacy: the same if sent, else the
+    // session (which carries the name), else the header. Either way the header and then a default are the fallback.
+    let from_session = match era {
+        Era::Modern => None,
+        Era::Legacy => match (&h.session, method) {
+            (Some(sid), m) if m != "initialize" => match protocol::client_of_session(sid) {
+                Some(c) => Some(c),
+                // Not an id we issued (an old one, or made up): 404 is how a legacy client learns to initialise again.
+                None => return http_error(HttpError { status: 404, error: RpcError::new(protocol::SESSION_NOT_FOUND, "Unknown session: send `initialize` to start a new one") }, id),
+            },
+            _ => None,
+        },
+    };
+    let from_meta = match era {
+        Era::Modern => {
+            let meta = match protocol::check_modern(&msg, &h) {
+                Ok(m) => m,
+                Err(e) => return http_error(e, id),
+            };
+            if !protocol::MODERN_METHODS.contains(&method) {
+                return http_error(HttpError { status: 404, error: RpcError::new(protocol::METHOD_NOT_FOUND, format!("Method not found: {method}")) }, id);
+            }
+            meta.client
+        }
+        Era::Legacy => params["_meta"][protocol::META_CLIENT_INFO]["name"].as_str().map(str::to_string),
+    };
     let who = from_meta.or(from_session).or(Some(agent.0.clone()).filter(|a| !a.is_empty())).unwrap_or_else(|| "mcp-client".into());
     let who = family_review::clean_agent_name(&who);
 
     let mut extra: Option<(HeaderName, HeaderValue)> = None;
-    let result = if method == "initialize" {
+    let result: Result<Value, RpcError> = if method == "initialize" {
         let client = family_review::clean_agent_name(params["clientInfo"]["name"].as_str().unwrap_or(&who));
-        let mut sid = [0u8; 16];
-        let _ = getrandom::fill(&mut sid);
-        let sid: String = sid.iter().map(|b| format!("{b:02x}")).collect();
-        st.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(sid.clone(), client.clone());
         st.log_activity(&client, "MCP initialize");
-        if let Ok(v) = HeaderValue::from_str(&sid) {
+        if let Ok(v) = HeaderValue::from_str(&protocol::session_id(&client)) {
             extra = Some((HeaderName::from_static("mcp-session-id"), v));
         }
-        Ok(initialize_result(params["protocolVersion"].as_str()))
+        Ok(protocol::initialize_result(params["protocolVersion"].as_str()))
     } else if method == "tools/call" {
         let name = params["name"].as_str().unwrap_or("");
         let st2 = st.clone();
@@ -458,18 +474,14 @@ async fn handle(State(st): State<Shared>, Extension(agent): Extension<AgentName>
         // Store work is synchronous (SQLite): keep it off the async worker threads.
         match tokio::task::spawn_blocking(move || call_tool(&st2, &who2, &name2, &args)).await {
             Ok(v) => Ok(v),
-            Err(_) => Err((-32603, "internal error".to_string())),
+            Err(_) => Err(RpcError::new(protocol::INTERNAL_ERROR, "internal error")),
         }
-    } else if let Some(v) = static_method(method, params) {
-        Ok(v)
-    } else if method == "resources/read" {
-        Err((-32002, format!("Unknown resource. Available: {GUIDE_URI}, {GUIDE_READ_URI}")))
     } else {
-        Err((-32601, format!("Method not found: {method}")))
+        static_method(era, method, params).unwrap_or_else(|| Err(RpcError::new(protocol::METHOD_NOT_FOUND, format!("Method not found: {method}"))))
     };
     let out = match result {
-        Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
-        Err((c, m)) => rpc_error(id, c, &m),
+        Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": if era == Era::Modern { protocol::decorate_modern(method, r) } else { r }}),
+        Err(e) => e.response(id),
     };
     let mut resp = axum::Json(out).into_response();
     if let Some((k, v)) = extra {

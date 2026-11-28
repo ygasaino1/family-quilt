@@ -156,15 +156,19 @@ pub struct Headers {
     pub version: Option<String>,
     pub method: Option<String>,
     pub name: Option<String>,
+    /// `Mcp-Session-Id` (legacy only; modern requests ignore it).
+    pub session: Option<String>,
 }
 
 /// Which revision a POST speaks, from its headers. `initialize` is always the legacy handshake (a legacy client sends
-/// it before it has a version to put in a header); anything else must say which revision it is.
+/// it before it has a version to put in a header). Anything else says which revision it is; a request with no version
+/// header but with a session id has plainly done the legacy handshake, so it is legacy (the session is checked later).
 pub fn classify(method: &str, h: &Headers) -> Result<Era, HttpError> {
     if method == "initialize" {
         return Ok(Era::Legacy);
     }
     match h.version.as_deref() {
+        None if h.session.is_some() => Ok(Era::Legacy),
         None => Err(http(400, HEADER_MISMATCH, "The MCP-Protocol-Version header is required on every request after the handshake (modern clients send it with each request)")),
         Some(v) => era_of(v).ok_or_else(|| HttpError { status: 400, error: unsupported_version(v) }),
     }
@@ -292,7 +296,7 @@ mod tests {
     use super::*;
 
     fn headers(version: Option<&str>, method: Option<&str>, name: Option<&str>) -> Headers {
-        Headers { version: version.map(String::from), method: method.map(String::from), name: name.map(String::from) }
+        Headers { version: version.map(String::from), method: method.map(String::from), name: name.map(String::from), session: None }
     }
 
     fn call(version: &str, name: &str) -> Value {
@@ -349,6 +353,8 @@ mod tests {
         assert_eq!(classify("initialize", &headers(Some("garbage"), None, None)), Ok(Era::Legacy));
         assert_eq!(classify("tools/call", &headers(Some("2026-07-28"), None, None)), Ok(Era::Modern));
         assert_eq!(classify("tools/call", &headers(Some("2025-11-25"), None, None)), Ok(Era::Legacy));
+        let with_session = Headers { session: Some("fq-6162".into()), ..Headers::default() };
+        assert_eq!(classify("tools/list", &with_session), Ok(Era::Legacy), "a session id means the handshake was done");
         let missing = classify("tools/call", &none).unwrap_err();
         assert_eq!((missing.status, missing.error.code), (400, HEADER_MISMATCH));
         let unknown = classify("tools/call", &headers(Some("1900-01-01"), None, None)).unwrap_err();
