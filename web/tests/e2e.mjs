@@ -541,8 +541,11 @@ try {
     await page.locator('dialog.dlg[open] .actions button:last-child').last().click(); // the confirmation is the topmost dialog
     for (let i = 0; i < 40 && (await linksOf(eve.id)).length; i++) await sleep(100);
     assert.equal((await linksOf(eve.id)).length, 0, 'the link was removed through its id');
+    // Close the panel BEFORE deleting the person it shows (Escape only closes it while focus is inside it), or it keeps
+    // refetching a person that no longer exists and the console fills with 404s.
+    await page.click('#side .side-head button');
+    await page.waitForSelector('#side', { state: 'hidden' });
     await ui('/people/' + eve.id, 'DELETE');
-    await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__app.view.q && window.__app.view.q.n === 4, null, { timeout: 15000 }).catch(() => {});
   });
 
