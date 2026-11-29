@@ -78,6 +78,7 @@ Phase 1 needs crates.io. Network for package installs was blocked in the Phase 0
 **MCP check (spec section 18), done on 2026-11-19.**
 - The current MCP spec has two eras of Streamable HTTP. 2025-03-26 to 2025-11-25: `initialize` handshake, optional `Mcp-Session-Id`, optional GET stream. The newest revision (2026-07-28) removes sessions and the GET stream and puts client info and protocol version into every request.
 - We implement the 2025 era (JSON responses, session id minted on `initialize`, GET/DELETE answer 405). A client that sends `MCP-Protocol-Version: 2026-07-28` gets the spec's 400 "unsupported version" with our supported list so it can fall back. Adding the newest revision is a contained change once clients use it.
+- **Superseded 2026-11-28** (see "MCP protocol, bridge and history" at the end): both eras are now spoken, and the wrong error code mentioned here (`-32602`, which stopped modern clients recognising the server) is fixed.
 - Origin is validated (403 for a non-localhost Origin) as the spec requires for DNS-rebinding protection.
 - Claude Code supports stdio, HTTP (`claude mcp add --transport http <name> <url> --header "Authorization: Bearer ..."`) and SSE (deprecated). Checked against Anthropic's Claude Code docs.
 - Claude Desktop: I could not fetch Anthropic's own page (blocked here). From what I know and third-party pages, it starts local servers from `claude_desktop_config.json` over **stdio**, and reaches remote servers through its Connectors UI. That is why the bridge exists. **Unverified in this session; please confirm on your machine.**
@@ -398,6 +399,48 @@ Development phase, no real users: nothing was kept for old callers (the agent RE
 - **Tool metadata:** annotations on every tool (writes say not read-only, not destructive, not idempotent), descriptions
   capped at 120 words with detail in per-argument descriptions, `search_people` and `list_people` point at each other,
   and a test checks the guide names every tool and none that were removed.
-- **Not done here:** merging search with list or person with graph (kept separate: different indexes and shapes),
-  paged history in `get_person` (still `history_all`), and the protocol and bridge work (`server/discover`, `-32022`,
-  no sessions, honest bridge errors, one error mapping for both doors).
+- **Not done here:** merging search with list or person with graph (kept separate: different indexes and shapes).
+  Paged history and the protocol and bridge work followed on 2026-11-28 (next entry).
+
+## MCP protocol, bridge and history (2026-11-28)
+
+Read against the published 2026-07-28 specification (changelog, discovery, versioning, Streamable HTTP and stdio pages),
+not only against the review that asked for it.
+
+- **Dual-era, on purpose.** Modern is `2026-07-28`; legacy is `2025-11-25` and `2025-06-18`. A modern-only server would
+  fail every assistant that still starts with `initialize`, and the spec's own compatibility table says a modern client
+  against a legacy-only server fails, so both are served. `2025-03-26` is dropped: its one difference, JSON-RPC
+  batches, was rejected while the version was advertised, and no client of this app needs it.
+- **Modern requests stand alone.** The revision is in `_meta["io.modelcontextprotocol/protocolVersion"]` and in the
+  `MCP-Protocol-Version` header; `Mcp-Method` must match the method and `Mcp-Name` the tool name or resource uri (a
+  Base64 sentinel form is decoded first); anything that disagrees is `-32020` (HTTP 400) before anything runs, because a
+  proxy that routes on headers must see what we execute. Unknown methods are 404 / `-32601` (`ping` and the handshake
+  no longer exist in this revision); an unknown resource is `-32602`.
+- **`-32022` instead of `-32602` for an unknown revision**, with `data.supported` (both eras, newest first) and
+  `data.requested`. That is the signal a modern client looks for; the old code made it classify this server as legacy.
+- **`server/discover`** answers `supportedVersions`, capabilities, `serverInfo` in `_meta`, instructions, `ttlMs` and
+  `cacheScope` (private: it is a local app behind a token). Results carry `resultType: "complete"`; lists, reads and
+  discovery are cacheable for five minutes (they change only when the app is updated).
+- **Identity** is the `clientInfo` in this request's `_meta`, then the `X-Agent-Name` header, then a default. It is still
+  a name, not a credential: anyone holding the token can claim any name, so per-agent tokens stay a later idea.
+- **The session table is gone.** A legacy `Mcp-Session-Id` is the client name encoded in hex: stateless, so nothing
+  grows, expires or is lost when the app restarts, and the same name is the same agent over either era (tested). An id
+  that is not ours is a 404, which is how a 2025 client learns to initialise again. A request with a session id but no
+  version header is treated as legacy; any other request without a version header is refused (`-32020`). GET and
+  DELETE stay 405 (no stream, nothing to delete).
+- **The bridge speaks both eras per message** and answers `server/discover`, `initialize`, `tools/list` and the guide
+  itself, so the assistant shows the server as healthy while the app is closed. Its tool-call errors are no longer one
+  catch-all: not running (no endpoint file, or one left over), did not answer in 60 s (a slow app is not a closed app),
+  the connection broke, and the token changed are four messages. A JSON-RPC error from the app is passed on as that
+  JSON-RPC error rather than wrapped in a tool result; an unreadable answer is `-32603`.
+- **A small Base64 in `protocol.rs`** instead of a dependency, for the header sentinel (the spec's own examples are tests).
+- **`get_person` history pages with a cursor** (`history_limit`, `history_before`; `history_all` is gone). Events are
+  only appended, so an event's position from the start never changes and a position is a safe cursor while new events
+  arrive; the cursor carries the event's time and is refused if it no longer matches. This also fixed a bug:
+  `user_confirmed` (what the user set by hand, which agents must not override without new evidence) was computed from the
+  returned page, so a correction made long ago vanished from the default 20-event view. It now covers the whole history.
+- **Dev tooling:** `cargo clippy --workspace --all-targets -- -D warnings` (the README's own command) passes again, and the
+  browser tests can run where Playwright's browser download is blocked by using Chromium from the `@sparticuz/chromium`
+  npm package through a small shim kept outside the repo.
+- **Not done:** merging search with list or person with graph (still deliberate), per-agent tokens, and `notifications`
+  (`tools/list_changed` etc.; the tool list only changes with the app version, so the cache lifetime covers it).
