@@ -237,6 +237,9 @@ approval stays one undoable batch. Editing an item in place (changing what the a
   First run was green on every step.
 - **Verified only on CI:** the window itself has not been seen by anyone. The CI step only proves the process starts
   and the service answers. Next check: run the CI-built `family-app.exe` on the user's Windows PC.
+  *Update 2026-11-30:* the owner tried the Windows build by hand: the window opened and looked fine. That closes this
+  check as far as "does it open and render". Not covered by that report: the other screens, passwords and lock, the
+  file dialogs, and behaviour without the WebView2 runtime.
 
 ## Portable by default; choosing the tree's folder (2026-11-23)
 

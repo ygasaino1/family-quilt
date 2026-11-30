@@ -2,7 +2,7 @@
 
 A local desktop app for a real family's genealogy: the **GeneaQuilts** matrix view (rows = people, columns = families), SQLite storage, non-biological parent links (adopted, foster, step, guardian, ...), an AI-agent-friendly review flow, and fast "how are A and B related?".
 
-Status: **Phases 1 to 5 are done, and Phase 6 (polish and packaging) is in progress.** Done: the store, family derivation, GEDCOM, relationship finding, the layout engine, both HTTP doors with proposals and review, MCP, the quilt UI, and in Phase 6 the first-run wizard, passwords and lock, the native window, and the portable Windows package. Still open: checking the window on a real Windows machine (so far only CI has run it), code signing, and the "after release" rows of `docs/release-scope.md` (Bring & Go, filters, timeline, PDF and DOT export, `.ped`/`.tip` import). Specification: `docs/spec-prompt.md`. Decisions: `docs/decisions.md`. Analysis of the original: `docs/geneaquilts-analysis.md`.
+Status: **Phases 1 to 5 are done, and Phase 6 (polish and packaging) is in progress.** Done: the store, family derivation, GEDCOM, relationship finding, the layout engine, both HTTP doors with proposals and review, MCP, the quilt UI, and in Phase 6 the first-run wizard, passwords and lock, the native window (opened by hand on a real Windows machine on 2026-11-30: it opened and looked fine), and the portable Windows package. Still open: code signing, and the "after release" rows of `docs/release-scope.md` (Bring & Go, filters, timeline, PDF and DOT export, `.ped`/`.tip` import). Specification: `docs/spec-prompt.md`. Decisions: `docs/decisions.md`. Analysis of the original: `docs/geneaquilts-analysis.md`.
 
 ## What exists today
 
