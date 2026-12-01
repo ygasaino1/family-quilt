@@ -59,7 +59,7 @@ pub fn run(url: &str, title: &str) -> Result<(), String> {
 
 /// The window icon (64x64 RGBA, made by `tools/make-icon.py`).
 fn icon() -> Option<tao::window::Icon> {
-    tao::window::Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64).ok()
+    tao::window::Icon::from_rgba(include_bytes!("../../assets/icon-64.rgba").to_vec(), 64, 64).ok()
 }
 
 /// The system "choose a folder" dialog. `None` when the person cancels.

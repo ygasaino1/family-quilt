@@ -1,6 +1,12 @@
 //! `/api/*`: the browser UI's door. Human edits go straight to the store (every one writes a
 //! revision); agent proposals are reviewed here. Guarded by `Sec-Fetch-Site` + `Host` in `lib.rs`.
 
+pub mod quilt;
+pub mod tree;
+pub mod web;
+#[cfg(feature = "window")]
+pub mod window;
+
 use crate::{ops, ApiError, Shared};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
@@ -24,9 +30,9 @@ fn lock(st: &Shared) -> std::sync::MutexGuard<'_, Store> {
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/status", get(status))
-        .route("/quilt", get(crate::quilt::get_quilt))
-        .route("/quilt/progress", get(crate::quilt::progress))
-        .route("/quilt/cancel", post(crate::quilt::cancel))
+        .route("/quilt", get(crate::ui::quilt::get_quilt))
+        .route("/quilt/progress", get(crate::ui::quilt::progress))
+        .route("/quilt/cancel", post(crate::ui::quilt::cancel))
         .route("/proposals", get(proposals))
         .route("/proposals/{id}", get(proposal))
         .route("/proposals/{id}/approve", post(approve))
@@ -272,7 +278,7 @@ async fn agent_settings(State(st): State<Shared>) -> Json<Value> {
 
 /// "Test connection": call the MCP endpoint the same way a client would and list the tools.
 async fn agent_test(State(st): State<Shared>) -> Json<Value> {
-    let tools = crate::mcp::tool_names();
+    let tools = crate::agent::mcp::tool_names();
     st.log_activity("settings", "connection test");
     let n = query::search(&lock(&st), "a", 1, query::Scope::Verified).map(|v| v.len()).is_ok();
     Json(json!({"ok": n, "tools": tools}))

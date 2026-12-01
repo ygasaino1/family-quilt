@@ -4,11 +4,11 @@
 //! approve, reject, edit or delete tool, and no code path from here to those actions.
 //!
 //! Protocol: JSON-RPC 2.0, one message per POST, JSON responses (no SSE needed, no server push). The door is **dual-era**
-//! (see [`crate::protocol`]): requests of the 2026-07-28 revision are served statelessly (revision, method and name in
+//! (see [`crate::agent::protocol`]): requests of the 2026-07-28 revision are served statelessly (revision, method and name in
 //! headers that must match the body; `server/discover`; no handshake, no session), and the `initialize` handshake of
 //! 2025-11-25 and 2025-06-18 still works, with a session id that carries the client name instead of a table.
 
-use crate::protocol::{self, Era, Headers, HttpError, RpcError};
+use crate::agent::protocol::{self, Era, Headers, HttpError, RpcError};
 use crate::{ops, AgentName, ApiError, Shared};
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};

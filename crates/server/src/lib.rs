@@ -5,22 +5,18 @@
 //! * `/agent/v1/*` and `/agent/mcp`  agents. Bearer token; read, search, relationship, graph,
 //!   **create proposal**, list own proposals. No route exists for direct edit, delete, approve or reject.
 //!
+//! Where things live: `agent/` is everything for AI assistants (REST routes, the MCP endpoint and its protocol rules, the
+//! stdio bridge, the token); `ui/` is everything for the human (its routes, the open tree, the quilt, the embedded web
+//! files, the native window); `ops.rs` holds operations both doors call (the UI's search uses the agents' search), and
+//! `error.rs` the one error type.
+//!
 //! Every request, on every route, must carry a localhost `Host` (and, if present, a localhost
 //! `Origin`): this blocks DNS-rebinding from other websites.
 
 pub mod agent;
-pub mod bridge;
 pub mod error;
-pub mod mcp;
 pub mod ops;
-pub mod protocol;
-pub mod quilt;
-pub mod token;
-pub mod tree;
 pub mod ui;
-pub mod web;
-#[cfg(feature = "window")]
-pub mod window;
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -51,7 +47,7 @@ pub struct AppState {
     pub exe: PathBuf,
     pub port: std::sync::atomic::AtomicU16,
     pub activity: Mutex<VecDeque<Activity>>,
-    pub quilt: Mutex<quilt::QuiltState>,
+    pub quilt: Mutex<ui::quilt::QuiltState>,
     /// The tree file. While `locked` the `store` is an empty placeholder (see `tree`).
     db_path: Mutex<PathBuf>,
     pub locked: std::sync::atomic::AtomicBool,
@@ -164,7 +160,7 @@ async fn ui_guard(State(st): State<Shared>, req: Request, next: Next) -> Respons
         return deny(StatusCode::FORBIDDEN, "not_same_origin", "this address is only for the app's own window");
     }
     if let Some(tok) = st.ui_token.get() {
-        if !web::has_ui_cookie(req.headers(), tok) {
+        if !ui::web::has_ui_cookie(req.headers(), tok) {
             return deny(StatusCode::FORBIDDEN, "no_ui_token", "this address is only for the app's own window");
         }
     }
@@ -198,13 +194,13 @@ async fn agent_guard(State(st): State<Shared>, mut req: Request, next: Next) -> 
 
 pub fn router(state: Shared) -> Router {
     let agent = Router::new()
-        .nest("/v1", agent::routes())
-        .merge(mcp::routes())
-        .layer(middleware::from_fn_with_state(state.clone(), tree::agent_lock_guard))
+        .nest("/v1", agent::rest::routes())
+        .merge(agent::mcp::routes())
+        .layer(middleware::from_fn_with_state(state.clone(), ui::tree::agent_lock_guard))
         .layer(middleware::from_fn_with_state(state.clone(), agent_guard));
-    let data = ui::routes().layer(middleware::from_fn_with_state(state.clone(), tree::lock_guard));
-    let api = data.merge(tree::routes()).layer(middleware::from_fn_with_state(state.clone(), ui_guard));
-    Router::new().nest("/agent", agent).nest("/api", api).fallback(web::serve_asset).layer(middleware::from_fn(host_guard)).with_state(state)
+    let data = ui::routes().layer(middleware::from_fn_with_state(state.clone(), ui::tree::lock_guard));
+    let api = data.merge(ui::tree::routes()).layer(middleware::from_fn_with_state(state.clone(), ui_guard));
+    Router::new().nest("/agent", agent).nest("/api", api).fallback(ui::web::serve_asset).layer(middleware::from_fn(host_guard)).with_state(state)
 }
 
 /// Bind to a free localhost port, serve, and return the port. Used by the app and by tests.
@@ -213,7 +209,7 @@ pub async fn serve(state: Shared, port: u16) -> std::io::Result<(u16, tokio::tas
     let port = listener.local_addr()?.port();
     state.port.store(port, std::sync::atomic::Ordering::Relaxed);
     let app = router(state.clone());
-    let timer = tree::spawn_idle_timer(state);
+    let timer = ui::tree::spawn_idle_timer(state);
     let handle = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
         timer.abort();

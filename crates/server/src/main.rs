@@ -4,7 +4,9 @@
 // Without a console, a Windows release build would show nothing on errors; messages go to dialogs instead.
 #![cfg_attr(all(windows, feature = "window", not(debug_assertions)), windows_subsystem = "windows")]
 
-use family_server::{bridge, serve, token, tree, AppState};
+use family_server::agent::{bridge, token};
+use family_server::ui::tree;
+use family_server::{serve, AppState};
 use std::path::PathBuf;
 
 fn data_dir(args: &[String]) -> PathBuf {
@@ -34,7 +36,7 @@ fn data_dir(args: &[String]) -> PathBuf {
 fn tell(title: &str, text: &str) {
     eprintln!("{title}: {text}");
     #[cfg(feature = "window")]
-    family_server::window::message(title, text);
+    family_server::ui::window::message(title, text);
 }
 
 #[tokio::main]
@@ -92,7 +94,7 @@ async fn main() {
         let _ = tokio::signal::ctrl_c().await;
     } else {
         #[cfg(feature = "window")]
-        if let Err(msg) = family_server::window::run(&url, "Family Tree") {
+        if let Err(msg) = family_server::ui::window::run(&url, "Family Tree") {
             tell("Family Tree", &msg);
         }
     }

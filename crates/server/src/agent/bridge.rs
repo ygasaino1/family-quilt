@@ -1,7 +1,7 @@
 //! `family-app --mcp-stdio`: a stdio MCP server that forwards tool calls to the **running** app's
 //! localhost agent API. It never opens the database itself, so a second copy can never appear.
 //!
-//! Like the HTTP door it is dual-era (see [`crate::protocol`]). A request that carries
+//! Like the HTTP door it is dual-era (see [`crate::agent::protocol`]). A request that carries
 //! `io.modelcontextprotocol/protocolVersion` in `_meta` is modern and stands alone; `initialize` starts the legacy
 //! handshake for this process. `server/discover`, `initialize`, `tools/list`, `ping` and the guide resource are
 //! answered here, so the client shows the server as healthy even when the app is closed.
@@ -10,8 +10,8 @@
 //! the connection broke, or the token changed are four different messages. A JSON-RPC error from the app (for
 //! example an unsupported version) is passed on as the same JSON-RPC error, not turned into tool output.
 
-use crate::protocol::{self, Era, RpcError};
-use crate::{mcp, token};
+use super::{mcp, token};
+use crate::agent::protocol::{self, Era, RpcError};
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;

@@ -2,7 +2,8 @@
 //! headers that must match the body, `server/discover`) and the 2025 handshake side by side, and the stdio bridge
 //! with the truthful errors it owes an assistant.
 
-use family_server::{bridge, serve, token, AppState, Shared};
+use family_server::agent::{bridge, token};
+use family_server::{serve, AppState, Shared};
 use family_store::*;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -62,7 +63,7 @@ fn modern(p: u16, client: &str, method: &str, params: Value) -> (u16, String, Va
     let name = params["name"].as_str().or(params["uri"].as_str()).map(String::from);
     let mut h = vec![("MCP-Protocol-Version", MODERN.to_string()), ("Mcp-Method", method.to_string())];
     if matches!(method, "tools/call" | "resources/read") {
-        h.push(("Mcp-Name", family_server::protocol::encode_header_value(&name.unwrap_or_default())));
+        h.push(("Mcp-Name", family_server::agent::protocol::encode_header_value(&name.unwrap_or_default())));
     }
     let hs: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
     rpc(p, &body, &hs)
@@ -103,7 +104,7 @@ async fn a_modern_client_discovers_lists_calls_and_reads_with_no_handshake_and_n
     assert!(g["result"]["contents"][0]["text"].as_str().unwrap().contains("Search before you propose"));
     assert!(g["result"]["ttlMs"].is_u64());
     let body = json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "family-quilt://guide", "_meta": {META: MODERN}}});
-    let enc = format!("=?base64?{}?=", family_server::protocol::b64_encode(b"family-quilt://guide"));
+    let enc = format!("=?base64?{}?=", family_server::agent::protocol::b64_encode(b"family-quilt://guide"));
     let (st, _, _) = rpc(p, &body, &[("MCP-Protocol-Version", MODERN), ("Mcp-Method", "resources/read"), ("Mcp-Name", &enc)]);
     assert_eq!(st, 200);
 }
@@ -188,7 +189,7 @@ async fn the_2025_handshake_still_works_and_its_session_is_the_client_name_not_a
     }
     let (_, head, _) = rpc(p, &init("2025-11-25", "Claude Desktop"), &[]);
     let sid = head.lines().find_map(|l| l.strip_prefix("mcp-session-id: ")).unwrap().trim().to_string();
-    assert_eq!(family_server::protocol::client_of_session(&sid).as_deref(), Some("Claude Desktop"));
+    assert_eq!(family_server::agent::protocol::client_of_session(&sid).as_deref(), Some("Claude Desktop"));
     // Asking twice gives the same id: there is no table behind it.
     let (_, head2, _) = rpc(p, &init("2025-11-25", "Claude Desktop"), &[]);
     assert!(head2.contains(&sid));

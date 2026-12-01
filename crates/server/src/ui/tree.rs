@@ -341,7 +341,7 @@ pub fn saved_tree_path(data_dir: &std::path::Path) -> std::path::PathBuf {
 async fn pick_folder() -> Result<Json<Value>, ApiError> {
     #[cfg(feature = "window")]
     {
-        let picked = tokio::task::spawn_blocking(crate::window::pick_folder).await.map_err(blocking_err)?;
+        let picked = tokio::task::spawn_blocking(crate::ui::window::pick_folder).await.map_err(blocking_err)?;
         Ok(Json(json!({"path": picked.map(|p| p.display().to_string())})))
     }
     #[cfg(not(feature = "window"))]

@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 
 macro_rules! asset {
     ($p:literal) => {
-        ($p, include_bytes!(concat!("../../../web/", $p)) as &[u8])
+        ($p, include_bytes!(concat!("../../../../web/", $p)) as &[u8])
     };
 }
 

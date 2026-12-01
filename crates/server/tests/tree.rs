@@ -1,6 +1,7 @@
 //! First run, lock and unlock, passwords, recovery (spec sections 4 and 10), through the real HTTP door.
 
-use family_server::{serve, tree, AppState, Shared};
+use family_server::ui::tree;
+use family_server::{serve, AppState, Shared};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -210,12 +211,12 @@ async fn with_a_launch_token_only_the_window_that_was_handed_it_reaches_the_ui_d
 #[test]
 fn a_second_copy_is_noticed_through_the_endpoint_file() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(!family_server::token::already_running(dir.path()));
+    assert!(!family_server::agent::token::already_running(dir.path()));
     let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    family_server::token::write_endpoint(dir.path(), l.local_addr().unwrap().port()).unwrap();
-    assert!(family_server::token::already_running(dir.path()));
+    family_server::agent::token::write_endpoint(dir.path(), l.local_addr().unwrap().port()).unwrap();
+    assert!(family_server::agent::token::already_running(dir.path()));
     drop(l);
-    assert!(!family_server::token::already_running(dir.path()), "a stale file from a crash does not block the start");
+    assert!(!family_server::agent::token::already_running(dir.path()), "a stale file from a crash does not block the start");
 }
 
 #[tokio::test(flavor = "multi_thread")]

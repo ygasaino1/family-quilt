@@ -1,97 +1,12 @@
-//! Raw-HTTP tests (clients like reqwest set `Host` themselves, so we write the bytes).
+//! The agents' door: REST under `/agent/v1`, the MCP endpoint and tools, the stdio bridge, and the guarantee that an agent
+//! can only propose (there is no way to approve, edit or delete). The wire protocol itself is in `protocol.rs`.
 
-use family_server::{bridge, serve, token, AppState, Shared};
+mod common;
+
+use common::*;
+use family_server::agent::{bridge, token};
 use family_store::*;
 use serde_json::{json, Value};
-use std::io::{Read, Write};
-use std::net::TcpStream;
-
-const TOKEN: &str = "test-token-123";
-const CTX: AccessContext = AccessContext::Everything;
-
-struct Srv {
-    port: u16,
-    st: Shared,
-    dir: tempfile::TempDir,
-    _h: tokio::task::JoinHandle<()>,
-}
-
-async fn start() -> Srv {
-    let dir = tempfile::tempdir().unwrap();
-    let mut store = Store::open_in_memory().unwrap();
-    for (n, s) in [("Gus Tester", Sex::Male), ("Dan Tester", Sex::Male)] {
-        store.create_person(&CTX, NewPerson { sex: s, names: vec![NewName::full(n)], ..Default::default() }, &Origin::human()).unwrap();
-    }
-    let st = AppState::new(store, TOKEN.into(), dir.path().to_path_buf());
-    let (port, h) = serve(st.clone(), 0).await.unwrap();
-    Srv { port, st, dir, _h: h }
-}
-
-/// Send exact bytes; return (status, lowercase header block, body).
-fn raw(port: u16, req: &str) -> (u16, String, String) {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.write_all(req.as_bytes()).unwrap();
-    let mut buf = Vec::new();
-    s.read_to_end(&mut buf).unwrap();
-    let text = String::from_utf8_lossy(&buf).to_string();
-    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
-    let status = head.split_whitespace().nth(1).and_then(|x| x.parse().ok()).unwrap_or(0);
-    (status, head.to_lowercase(), body.to_string())
-}
-
-fn req(method: &str, path: &str, headers: &[(&str, &str)], body: Option<&str>) -> String {
-    let mut r = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
-    for (k, v) in headers {
-        r.push_str(&format!("{k}: {v}\r\n"));
-    }
-    if let Some(b) = body {
-        r.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}", b.len()));
-    } else {
-        r.push_str("\r\n");
-    }
-    r
-}
-
-fn ui(p: u16, method: &str, path: &str, body: Option<&str>) -> (u16, Value) {
-    let (s, _, b) = raw(p, &req(method, path, &[("Host", &format!("127.0.0.1:{p}")), ("Sec-Fetch-Site", "same-origin")], body));
-    (s, serde_json::from_str(&b).unwrap_or(Value::Null))
-}
-
-fn agent(p: u16, method: &str, path: &str, name: &str, body: Option<&str>) -> (u16, Value) {
-    let auth = format!("Bearer {TOKEN}");
-    let (s, _, b) = raw(p, &req(method, path, &[("Host", &format!("127.0.0.1:{p}")), ("Authorization", &auth), ("X-Agent-Name", name)], body));
-    (s, serde_json::from_str(&b).unwrap_or(Value::Null))
-}
-
-fn first_person_id(st: &Shared) -> String {
-    st.store.lock().unwrap().all_people(&CTX, false).unwrap()[0].id.clone()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn api_door_rejects_forged_host_and_missing_or_foreign_fetch_site() {
-    let s = start().await;
-    let p = s.port;
-    let host = format!("127.0.0.1:{p}");
-    // No Sec-Fetch-Site (a script or curl): refused.
-    assert_eq!(raw(p, &req("GET", "/api/status", &[("Host", &host)], None)).0, 403);
-    // Other sites in a browser: refused.
-    for site in ["cross-site", "same-site", ""] {
-        assert_eq!(raw(p, &req("GET", "/api/status", &[("Host", &host), ("Sec-Fetch-Site", site)], None)).0, 403, "{site}");
-    }
-    // Forged Host (DNS rebinding) is refused even with a good Sec-Fetch-Site.
-    for bad in ["evil.example.com", "evil.example.com:80", "127.0.0.1.evil.com", "localhost.evil.com:9", ""] {
-        assert_eq!(raw(p, &req("GET", "/api/status", &[("Host", bad), ("Sec-Fetch-Site", "same-origin")], None)).0, 403, "host {bad:?}");
-    }
-    // A foreign Origin is refused too.
-    assert_eq!(raw(p, &req("GET", "/api/status", &[("Host", &host), ("Sec-Fetch-Site", "same-origin"), ("Origin", "http://evil.example.com")], None)).0, 403);
-    // Allowed: same-origin and none, with 127.0.0.1 or localhost (with or without port).
-    for (h, site) in [(host.as_str(), "same-origin"), (host.as_str(), "none"), ("localhost", "same-origin"), ("localhost:5173", "same-origin")] {
-        assert_eq!(raw(p, &req("GET", "/api/status", &[("Host", h), ("Sec-Fetch-Site", site)], None)).0, 200, "{h} {site}");
-    }
-    // The agent token does not open the browser door.
-    let auth = format!("Bearer {TOKEN}");
-    assert_eq!(raw(p, &req("GET", "/api/status", &[("Host", &host), ("Authorization", &auth)], None)).0, 403);
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_door_needs_the_token_and_a_local_host() {
@@ -207,30 +122,6 @@ async fn agent_proposal_to_ui_approval_round_trip() {
     // History + undo through the UI.
     let (_, h) = ui(p, "GET", &format!("/api/history?target_type=person&target_id={oid}"), None);
     assert!(!h["revisions"].as_array().unwrap().is_empty());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn field_errors_come_back_as_422() {
-    let s = start().await;
-    let (st, r) = agent(s.port, "POST", "/agent/v1/proposals", "bot", Some(&json!({"summary": "x", "people": [{"given_name": "A", "sex": "Q"}]}).to_string()));
-    assert_eq!(st, 422);
-    let paths: Vec<&str> = r["error"]["fields"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
-    assert!(paths.contains(&"$.people[0].sex") && paths.contains(&"$.people[0].ref"), "{paths:?}");
-    // Oversized body.
-    let big = format!("{{\"summary\": \"{}\"}}", "x".repeat(1_100_000));
-    assert_eq!(agent(s.port, "POST", "/agent/v1/proposals", "bot", Some(&big)).0, 413);
-    // Malformed JSON is a 4xx, not a crash.
-    let (st, _) = agent(s.port, "POST", "/agent/v1/proposals", "bot", Some("{nope"));
-    assert!((400..500).contains(&st));
-}
-
-fn mcp(p: u16, body: Value, extra: &[(&str, &str)]) -> (u16, String, Value) {
-    let auth = format!("Bearer {TOKEN}");
-    let host = format!("127.0.0.1:{p}");
-    let mut h = vec![("Host", host.as_str()), ("Authorization", auth.as_str()), ("Accept", "application/json, text/event-stream")];
-    h.extend_from_slice(extra);
-    let (s, head, b) = raw(p, &req("POST", "/agent/mcp", &h, Some(&body.to_string())));
-    (s, head, serde_json::from_str(&b).unwrap_or(Value::Null))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -426,40 +317,6 @@ async fn stdio_bridge_forwards_and_explains_when_the_app_is_closed() {
     assert!(s.st.activity.lock().unwrap().iter().any(|a| a.agent == "bridge-client"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn settings_snippets_and_backup() {
-    let s = start().await;
-    let p = s.port;
-    let (st, v) = ui(p, "GET", "/api/settings/agent", None);
-    assert_eq!(st, 200);
-    assert_eq!(v["token"], TOKEN);
-    assert!(v["mcp_url"].as_str().unwrap().ends_with("/agent/mcp"));
-    assert!(v["claude_desktop_config"].as_str().unwrap().contains("--mcp-stdio"));
-    assert!(v["claude_code_http"].as_str().unwrap().contains("--transport http"));
-    let (_, t) = ui(p, "POST", "/api/settings/agent/test", None);
-    assert_eq!(t["tools"].as_array().unwrap().len(), 8);
-    let (st, head, body) = raw(p, &req("GET", "/api/backup", &[("Host", &format!("127.0.0.1:{p}")), ("Sec-Fetch-Site", "same-origin")], None));
-    assert_eq!(st, 200);
-    assert!(head.contains("attachment"));
-    assert!(body.starts_with("SQLite format 3"), "backup is a SQLite file");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn human_edits_are_logged_and_undoable() {
-    let s = start().await;
-    let p = s.port;
-    let gid = first_person_id(&s.st);
-    let (st, _) = ui(p, "PATCH", &format!("/api/people/{gid}"), Some(&json!({"note": "hello", "birth_date": "1900"}).to_string()));
-    assert_eq!(st, 200);
-    let (st, e) = ui(p, "PATCH", &format!("/api/people/{gid}"), Some(&json!({"status": "pending"}).to_string()));
-    assert_eq!(st, 422, "{e}");
-    let (_, h) = ui(p, "GET", &format!("/api/history?target_type=person&target_id={gid}&limit=1"), None);
-    let rid = h["revisions"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(ui(p, "POST", &format!("/api/history/{rid}/undo"), None).0, 200);
-    let (_, d) = ui(p, "GET", &format!("/api/people/{gid}"), None);
-    assert_eq!(d["person"]["note"], Value::Null);
-}
-
 /// "Not found" and "not yours" are different answers: an agent that lost its identity (a changed client name) must be
 /// able to tell that from a mistyped id, instead of retrying blindly.
 #[tokio::test(flavor = "multi_thread")]
@@ -491,7 +348,8 @@ async fn a_proposal_that_is_not_yours_is_told_apart_from_one_that_does_not_exist
 /// flag is gone (nothing depends on it yet) and is refused, not ignored.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_is_one_word_on_every_read_and_the_old_pending_flag_is_refused() {
-    use family_server::{mcp, ops};
+    use family_server::agent::mcp;
+    use family_server::ops;
     let s = start().await;
     let p = s.port;
     let gid = first_person_id(&s.st);
@@ -525,7 +383,7 @@ async fn status_is_one_word_on_every_read_and_the_old_pending_flag_is_refused() 
 /// search_people pages with a cursor through MCP and REST: every match once, and the cursor is the same word `list_people` uses.
 #[tokio::test(flavor = "multi_thread")]
 async fn search_people_pages_through_the_tool_and_the_rest_door() {
-    use family_server::mcp;
+    use family_server::agent::mcp;
     let s = start().await;
     for n in ["Kim A", "Kim B", "Kim C", "Kim D", "Kim E"] {
         s.st.store.lock().unwrap().create_person(&CTX, NewPerson { sex: Sex::Unknown, names: vec![NewName::full(n)], ..Default::default() }, &Origin::human()).unwrap();
@@ -673,7 +531,7 @@ async fn links_have_one_shape_and_the_ui_reads_fields_that_exist() {
 /// over MCP and REST. The old `history=all` / `history_all` are gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn get_person_pages_its_history_over_mcp_and_rest() {
-    use family_server::mcp;
+    use family_server::agent::mcp;
     let s = start().await;
     let gid = first_person_id(&s.st);
     for i in 0..25 {
