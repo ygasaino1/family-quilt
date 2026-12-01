@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for tools/upstream-check.sh against throw-away local repositories (no network).
+# Tests for crates/re-graphviz/tools/upstream-check.sh against throw-away local repositories (no network).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

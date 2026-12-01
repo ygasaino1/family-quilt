@@ -10,6 +10,7 @@ rust-version.workspace = true
 serde = { version = "1", features = ["derive"] }
 family-store = { path = "../store" }
 family-families = { path = "../families" }
+re-graphviz = { path = "../re-graphviz" }
 
 [dev-dependencies]
 family-gedcom = { path = "../gedcom" }

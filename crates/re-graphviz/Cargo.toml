@@ -1,0 +1,11 @@
+[package]
+name = "re-graphviz"
+description = "Rust re-implementation of parts of Graphviz's dot layout (ranking and node ordering), kept faithful to a recorded upstream revision"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# No `license` here on purpose: this code is derived from Graphviz (see NOTICE and README.md), so it is not simply the
+# workspace's MIT. The licence check is still an open item before release (docs/decisions.md).
+publish = false
+
+[dependencies]

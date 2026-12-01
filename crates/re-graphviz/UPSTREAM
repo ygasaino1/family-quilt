@@ -1,5 +1,5 @@
-# The Graphviz revision our Rust ports (crates/layout/src/dotrank.rs, dotorder.rs) are based on.
-# Read by tools/upstream-check.sh. Only ever advanced by hand, after the Rust code has been reviewed against
+# The Graphviz revision our Rust ports (crates/re-graphviz/src/rank.rs, order.rs) are based on.
+# Read by crates/re-graphviz/tools/upstream-check.sh. Only ever advanced by hand, after the Rust code has been reviewed against
 # the upstream changes listed in the tracking issue.
 REPOSITORY=https://gitlab.com/graphviz/graphviz.git
 BRANCH=main

@@ -10,6 +10,9 @@
 //! Input: `n` nodes numbered in the order `dot` would create them (first mention in the file) and the
 //! edges in file order. Output: the rank of every node (0 = the top, i.e. the sources), every connected
 //! component starting at 0.
+//!
+//! Derived from Graphviz (Eclipse Public License 1.0, as recorded in `NOTICE`; baseline in `UPSTREAM`): faithful to it
+//! on purpose, so change it only to follow upstream (see `README.md` in this crate).
 
 #![allow(clippy::needless_range_loop)]
 

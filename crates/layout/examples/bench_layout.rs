@@ -39,7 +39,7 @@ fn main() {
         }
         let t2 = Instant::now();
         let n = g.people.len() + fams.len();
-        let r = family_layout::dotrank::rank_nodes(n, &e);
+        let r = re_graphviz::rank::rank_nodes(n, &e);
         println!("  ranking alone {:?} ({} nodes, {} edges, {} ranks)", t2.elapsed(), n, e.len(), r.iter().max().unwrap() + 1);
     }
     let pr = family_layout::dot::layout_with_port(g.people.len(), &tb, &fams, &Default::default(), &mut |_: family_layout::Progress| true);

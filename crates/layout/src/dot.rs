@@ -175,7 +175,7 @@ pub fn layout_with_dot(people: usize, tiebreak: &[i64], families: &[FamilyIn], o
     finish(people, tiebreak, families, options, pl, sink)
 }
 
-/// Lay out with our own port of dot's ranking and ordering ([`crate::dotrank`], [`crate::dotorder`]): the same
+/// Lay out with our own port of dot's ranking and ordering ([`re_graphviz::rank`], [`re_graphviz::order`]): the same
 /// layers and the same order inside them as `dot` gives, with nothing to install. `Ok(None)` = cancelled.
 pub fn layout_with_port(people: usize, tiebreak: &[i64], families: &[FamilyIn], options: &Options, sink: &mut dyn Sink) -> Result<Option<Layout>, String> {
     let nf = families.len();
@@ -196,7 +196,7 @@ pub fn layout_with_port(people: usize, tiebreak: &[i64], families: &[FamilyIn], 
     if !sink.report(Progress { stage: Stage::Ranking, fraction: 0.1, score: None, snapshot: None }) {
         return Ok(None);
     }
-    let l = crate::dotorder::layout_nodes(graph_id.len(), &local);
+    let l = re_graphviz::order::layout_nodes(graph_id.len(), &local);
     // dot's rank 0 is the top (the youngest here); layer 0 is the oldest, as with `-Tplain` y sorted upwards
     let maxrank = l.rank.iter().copied().max().unwrap_or(0);
     let mut pl = Placement { p_layer: vec![-1; people], p_x: vec![0.0; people], f_layer: vec![0; nf], f_x: vec![0.0; nf] };

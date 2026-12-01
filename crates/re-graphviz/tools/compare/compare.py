@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Check our Rust port of dot (crates/layout/src/dotrank.rs, dotorder.rs) against a real `dot`.
+"""Check our Rust port of dot (crates/re-graphviz/src/rank.rs, order.rs) against a real `dot`.
 
 For every random graph (or file given with --file) it runs `dot -Tplain` and the example tool
 `dotrank_cmp`, then compares the layer of every node and the left-to-right order inside every layer.
 Use a `dot` built from the SAME Graphviz version the port is based on (see UPSTREAM); see README.md.
 
-  cargo build -p family-layout --example dotrank_cmp
-  python3 tools/graphviz-compare/compare.py --dot /path/to/dot --seeds 1-300
-  python3 tools/graphviz-compare/compare.py --dot /path/to/dot --file graph.dot
+  cargo build -p re-graphviz --example dotrank_cmp
+  python3 crates/re-graphviz/tools/compare/compare.py --dot /path/to/dot --seeds 1-300
+  python3 crates/re-graphviz/tools/compare/compare.py --dot /path/to/dot --file graph.dot
 
 Exit status 0 only if every graph agrees.
 """
 import argparse, os, random, subprocess, sys, tempfile
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))  # the workspace root (holds target/)
 
 
 def gen(seed, path):
@@ -88,7 +88,7 @@ def main():
     ap.add_argument('--file', help='check this one .dot file instead')
     args = ap.parse_args()
     if not os.path.exists(args.tool):
-        sys.exit(f'{args.tool} not found: run  cargo build -p family-layout --example dotrank_cmp')
+        sys.exit(f'{args.tool} not found: run  cargo build -p re-graphviz --example dotrank_cmp')
     bad = 0
     if args.file:
         r = check(args.dot, args.tool, args.file)

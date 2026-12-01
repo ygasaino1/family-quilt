@@ -1,6 +1,6 @@
 //! Graphviz `dot`'s ordering phase (crossing minimisation), ported from Graphviz 16.1.2
 //! (`lib/dotgen/class2.c` and `mincross.c`) for graphs without clusters, ports, labels, flat edges or
-//! `ordering` attributes. Companion of [`crate::dotrank`]: given the ranks it returns the left-to-right
+//! `ordering` attributes. Companion of [`crate::rank`]: given the ranks it returns the left-to-right
 //! position of every node inside its rank, the way `dot` would place them.
 //!
 //! As in `dot`, an edge that spans several ranks becomes a chain of virtual nodes (`class2`), every
@@ -9,10 +9,13 @@
 //! transpositions (`mincross`), and the components are put side by side in the order `decompose` found them.
 //!
 //! Names of the C functions are given in comments. Where C uses pointers into the rank arrays, indices are used.
+//!
+//! Derived from Graphviz (Eclipse Public License 1.0, as recorded in `NOTICE`; baseline in `UPSTREAM`): faithful to it
+//! on purpose, so change it only to follow upstream (see `README.md` in this crate).
 
 #![allow(clippy::needless_range_loop)]
 
-use crate::dotrank::{decompose, out_edges_by_tail, Fast};
+use crate::rank::{decompose, out_edges_by_tail, Fast};
 
 const MIN_QUIT: i32 = 8;
 const MAX_ITER: i32 = 24;
@@ -29,7 +32,7 @@ pub struct DotLayout {
 /// Rank (`dot1_rank`) and order (`dot_mincross`) the graph. Nodes are numbered in the order `dot` would
 /// create them (first mention), edges are in file order.
 pub fn layout_nodes(n: usize, edges: &[(u32, u32)]) -> DotLayout {
-    let rank = crate::dotrank::rank_nodes(n, edges);
+    let rank = crate::rank::rank_nodes(n, edges);
     let pos = order_nodes(n, edges, &rank);
     DotLayout { rank, pos }
 }
@@ -54,7 +57,7 @@ struct Mincross {
     maxrank: usize,
 }
 
-/// Order the nodes of every rank. `rank` is the result of [`crate::dotrank::rank_nodes`].
+/// Order the nodes of every rank. `rank` is the result of [`crate::rank::rank_nodes`].
 pub fn order_nodes(n: usize, edges: &[(u32, u32)], rank: &[i32]) -> Vec<u32> {
     if n == 0 {
         return Vec::new();

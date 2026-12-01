@@ -7,3 +7,4 @@
 data/
 web/tests/out/
 !crates/store/tests/data/
+upstream-report.md
