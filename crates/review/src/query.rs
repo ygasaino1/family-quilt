@@ -254,7 +254,7 @@ pub fn list_people(store: &Store, o: &ListOpts) -> Result<Value> {
     };
     // The name filter looks at every name of a person, exactly as search does (not just the one shown).
     let named: Option<HashSet<String>> = match o.name.as_deref().map(family_store::names::search_key).filter(|k| !k.is_empty()) {
-        Some(k) => Some(store.person_ids_with_name(&k)?),
+        Some(k) => Some(store.person_ids_with_name(&CTX, &k)?),
         None => None,
     };
     let mut hits: Vec<usize> = vec![];
