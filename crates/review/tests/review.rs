@@ -305,12 +305,6 @@ fn limits_on_open_proposals_per_agent() {
 }
 
 #[test]
-fn agents_md_matches_the_guide() {
-    let md = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../AGENTS.md")).unwrap();
-    assert_eq!(md, family_review::guide::GUIDE);
-}
-
-#[test]
 fn person_removal_is_a_proposal_with_impact_note_and_needs_an_explicit_tick() {
     let mut f = fam();
     let body = json!({"summary": "Dan was entered twice", "changes": [{"target_type": "person", "target_id": f.dad, "op": "remove", "agent_note": "user asked to delete Dan"}]});

@@ -447,3 +447,40 @@ not only against the review that asked for it.
   npm package through a small shim kept outside the repo.
 - **Not done:** merging search with list or person with graph (still deliberate), per-agent tokens, and `notifications`
   (`tools/list_changed` etc.; the tool list only changes with the app version, so the cache lifetime covers it).
+
+## Project structure, AGENTS.md and the Graphviz crate (2026-12-01)
+
+Prompted by the owner: `AGENTS.md` should talk to the coding agents that develop this project, and related files should
+sit together so a later agent finds them. Investigated first (sizes, dependencies, every hard-coded path), then done in
+three steps. The `docs/` reorganisation is on hold at the owner's request.
+
+- **`AGENTS.md` is for developers; the MCP guide is only `crates/review/src/guide.md`.** `AGENTS.md` had been a
+  byte-for-byte copy of the guide, kept equal by a test. The copy had no readers (the app serves the guide itself), so the
+  file, and the test that pinned it, were replaced. The owner left the contents to the agent's judgement; the file holds
+  the rules that do not bend, what to ask first, how we work (development phase, decisions log, tests first, git and
+  secrets practice, reporting), commands, gotchas that cost time, a map, and the contracts tests guard. `CLAUDE.md` is
+  one line, `@AGENTS.md`: Claude Code reads `AGENTS.md` itself only when no `CLAUDE.md` exists, and a `CLAUDE.md` that
+  imports it keeps both working. A short `AGENTS.md` in `crates/store`, `review`, `server`, `layout`, `re-graphviz` and
+  `web` is loaded on demand when working in that directory (Claude Code's documented behaviour), so each area's rules
+  arrive when needed instead of all at once. `crates/server/tests/repo_docs.rs` keeps them honest: short, a one-line
+  `CLAUDE.md`, not a copy of the guide, and every repository path they name exists.
+- **The Graphviz port is its own crate, `re-graphviz` (the owner's name).** `rank.rs` and `order.rs` (1,702 lines) use only
+  `std` and each other, so they are a crate, together with their upstream bookkeeping. Moved: `crates/layout/src/dotrank.rs`
+  and `dotorder.rs` became `crates/re-graphviz/src/rank.rs` and `order.rs`; `UPSTREAM` and `UPSTREAM_PATHS` (repository root),
+  `tools/upstream-check.sh`, `tools/test-upstream-check.sh` and `tools/graphviz-compare` became
+  `crates/re-graphviz/UPSTREAM`, `UPSTREAM_PATHS`, `tools/upstream-check.sh`, `tools/test-upstream-check.sh` and
+  `tools/compare`; `dotrank_cmp` moved with it. Earlier entries keep the old names; this is the map. `dot.rs` (the adapter to
+  an installed `dot`, and to the port) stays in `crates/layout`, which now depends on `re-graphviz`. The crate's manifest has no
+  `license` (derived code, not simply the workspace's MIT) and `publish = false`; its README and module headers credit
+  Graphviz, and the EPL check before release is still open. `tests/upstream.rs` keeps the bookkeeping true (a stale
+  `UPSTREAM_PATHS` row would otherwise be invisible).
+- **The server crate has `agent/` and `ui/` folders.** `agent/` is `rest.rs`, `mcp.rs`, `protocol.rs`, `bridge.rs`,
+  `token.rs`; `ui/` is its routes plus `tree.rs`, `quilt.rs`, `web.rs`, `window.rs`; `ops.rs` stays at the top because both
+  doors call it. The door tests were split to match (`common/mod.rs`, `ui_door.rs`, `agent_door.rs`).
+- **Considered and declined:** MCP as its own crate (the agent door needs the server's shared state and the proposal workflow
+  in `review` is shared with the human review screen, so the cut would run through a real boundary); a top-level
+  backend/frontend split (`web/` is already separate, and moving crates would break the embedded-file paths and the CI path
+  filter for no gain); nesting `crates/` in subfolders.
+- **Found on the way:** the store helper added for the list name filter lacked an `AccessContext` (fixed); the module
+  headers did not carry the licence line this log said they did (now they do); a full debug build directory had grown to
+  7 GB of stale test binaries and filled the disk, which crashed the linker (documented as a gotcha).

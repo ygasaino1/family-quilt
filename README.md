@@ -4,6 +4,8 @@ A local desktop app for a real family's genealogy: the **GeneaQuilts** matrix vi
 
 Status: **Phases 1 to 5 are done, and Phase 6 (polish and packaging) is in progress.** Done: the store, family derivation, GEDCOM, relationship finding, the layout engine, both HTTP doors with proposals and review, MCP, the quilt UI, and in Phase 6 the first-run wizard, passwords and lock, the native window (opened by hand on a real Windows machine on 2026-11-30: it opened and looked fine), and the portable Windows package. Still open: code signing, and the "after release" rows of `docs/release-scope.md` (Bring & Go, filters, timeline, PDF and DOT export, `.ped`/`.tip` import). Specification: `docs/spec-prompt.md`. Decisions: `docs/decisions.md`. Analysis of the original: `docs/geneaquilts-analysis.md`.
 
+**Working on the code?** Read `AGENTS.md` (rules, commands, gotchas and where things live); each of `crates/store`, `crates/review`, `crates/server`, `crates/layout`, `crates/re-graphviz` and `web` has its own `AGENTS.md` too. That file is for coding agents; the guide for AI assistants that *use* the app is a different file, `crates/review/src/guide.md`.
+
 ## What exists today
 
 | Crate | What it holds |
@@ -12,9 +14,10 @@ Status: **Phases 1 to 5 are done, and Phase 6 (polish and packaging) is in progr
 | `crates/families` | derives the quilt's family columns from people and links |
 | `crates/gedcom` | GEDCOM 5.5.1 / 7.0 import and export, and a synthetic tree generator for tests and benchmarks |
 | `crates/relate` | "how are A and B related?" on an in-memory graph, telling blood from non-blood paths |
-| `crates/layout` | generation, row order and column order for the quilt, including Rust ports of Graphviz `dot`'s ranking and ordering |
+| `crates/layout` | generation, row order and column order for the quilt: our own ranking and ordering, and the adapter that can use an installed Graphviz `dot` or the port below |
+| `crates/re-graphviz` | a faithful Rust port of Graphviz `dot`'s ranking and ordering, with its upstream tracking and comparison tools (see its README) |
 | `crates/review` | everything between "an agent sends JSON" and "the human approves it": validation, proposals, the review view, history, and the query side agents read through |
-| `crates/server` | the localhost server (the app's own door and the agents' door), the MCP endpoint and stdio bridge, the web UI, and the `family-app` binary |
+| `crates/server` | the localhost server and the `family-app` binary: `agent/` (everything for AI assistants: REST, the MCP endpoint and its protocol rules, the stdio bridge), `ui/` (everything for the human: its routes, the open tree, the quilt, the embedded web files, the window) and `ops.rs` (operations both doors call) |
 
 ```
 cargo test --workspace
@@ -44,7 +47,7 @@ The app serves two doors on localhost: its own, for the UI, and one for AI assis
 
 Two ways in. `family-app --mcp-stdio` is a stdio server that forwards to the running app, for assistants that start a local program (the app must be open). Streamable HTTP at `http://127.0.0.1:<port>/agent/mcp` needs the bearer token from Settings > AI assistant (advanced), which also shows ready-made settings for common assistants.
 
-The MCP endpoint is **dual-era**: it speaks the 2026-07-28 revision (stateless: each request names its revision and client, `server/discover` says what is supported) and the 2025-11-25 and 2025-06-18 handshake revisions. A request for any other revision gets the spec's `UnsupportedProtocolVersionError` (`-32022`) listing what is supported. The tool schemas are the contract (`create_proposal` publishes its complete shape), arguments are validated against them, and long lists page with cursors. The full guide an assistant reads is `AGENTS.md` (the same text as the MCP resource `family-quilt://guide`); the reasoning is in `docs/decisions.md`.
+The MCP endpoint is **dual-era**: it speaks the 2026-07-28 revision (stateless: each request names its revision and client, `server/discover` says what is supported) and the 2025-11-25 and 2025-06-18 handshake revisions. A request for any other revision gets the spec's `UnsupportedProtocolVersionError` (`-32022`) listing what is supported. The tool schemas are the contract (`create_proposal` publishes its complete shape), arguments are validated against them, and long lists page with cursors. The full guide an assistant reads is `crates/review/src/guide.md` (the app serves it as the MCP resource `family-quilt://guide`); the reasoning is in `docs/decisions.md`.
 
 ## Dependencies and why
 

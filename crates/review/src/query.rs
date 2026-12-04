@@ -1,5 +1,5 @@
-//! Read side shared by the agent API, MCP and the UI. Verified data only unless `include_pending`,
-//! in which case open proposals' **changes** are applied on top and results say so.
+//! Read side shared by the agent API, MCP and the UI. Verified data only unless the caller's `status` ([`Scope`]) says
+//! otherwise, in which case open proposals' **changes** are applied on top and results say so.
 
 use crate::Result;
 use family_relate::{FindOptions, RelGraph};

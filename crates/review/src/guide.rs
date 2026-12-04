@@ -1,4 +1,4 @@
-//! The agent guide text (served at `/agent/v1/guide`, exposed as an MCP resource, and written to `AGENTS.md`).
+//! The agent guide text (served at `/agent/v1/guide` and exposed as MCP resources; it is for AI assistants that use the app, not for developers: the developers' guide is `AGENTS.md` at the repository root).
 
 pub const GUIDE: &str = include_str!("guide.md");
 

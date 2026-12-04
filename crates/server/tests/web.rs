@@ -54,6 +54,8 @@ async fn every_file_in_web_is_embedded_and_served_with_a_strict_policy() {
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
     let mut list = vec![];
     files(&web, &web, &mut list);
+    // Developer documentation lives next to the code it describes, but is not part of the UI and is never embedded.
+    list.retain(|f| f.file_name().is_none_or(|n| n != "AGENTS.md"));
     assert!(list.len() >= 10);
     for f in list {
         let url = format!("/{}", f.to_string_lossy().replace('\\', "/"));
@@ -66,6 +68,7 @@ async fn every_file_in_web_is_embedded_and_served_with_a_strict_policy() {
     assert_eq!(s, 200);
     assert!(h.contains("text/html"));
     assert_eq!(get(port, "/nope.js").0, 404);
+    assert_eq!(get(port, "/AGENTS.md").0, 404, "developer docs are not part of the UI");
     assert_eq!(get(port, "/../Cargo.toml").0, 404);
     // A forged Host is still refused for the UI files.
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
